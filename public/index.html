@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CUBO San Luis Talpa - Registro de Usuarios</title>
+    <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+
+    <!-- PANTALLA DE AUTENTICACIÓN -->
+    <div id="view-auth" class="container auth-container">
+        <div class="card">
+            <img src="./img/cubo_logo.png" alt="Logo CUBO San Luis Talpa" class="logo-login">
+            <h2 class="title-center">CUBO San Luis Talpa</h2>
+
+            <!-- LOGIN PASO 1 -->
+            <form id="form-login">
+                <label for="login-correo">Correo Electrónico</label>
+                <input type="email" id="login-correo" required placeholder="empleado@correo.com">
+
+                <label for="login-pass">Contraseña</label>
+                <input type="password" id="login-pass" required placeholder="••••••••">
+
+                <div id="auth-error-login" class="error-box hidden"></div>
+
+                <button type="submit" id="btn-login" class="btn btn-primary btn-full">Ingresar</button>
+                <div class="text-center mt-15">
+                    <button type="button" id="btn-ir-recuperar" class="link-btn">¿Olvidaste tu contraseña?</button>
+                </div>
+            </form>
+
+            <!-- LOGIN PASO 2 (CÓDIGO OTP) -->
+            <form id="form-otp" class="hidden">
+                <p class="info-text">✉️ Hemos enviado un código de verificación de 6 dígitos a tu correo.</p>
+                <label for="otp-codigo">Código de Verificación</label>
+                <input type="text" id="otp-codigo" class="otp-input" maxlength="6" required placeholder="000000">
+
+                <div id="auth-error-otp" class="error-box hidden"></div>
+
+                <button type="submit" id="btn-verificar-otp" class="btn btn-success btn-full">Confirmar Código</button>
+                <div class="text-center mt-15">
+                    <button type="button" class="link-btn btn-volver-login">Volver al inicio</button>
+                </div>
+            </form>
+
+            <!-- OLVIDÉ CONTRASEÑA PASO 1 -->
+            <form id="form-forgot-1" class="hidden">
+                <h4>Recuperar Contraseña</h4>
+                <label for="forgot-correo">Ingresa tu correo registrado</label>
+                <input type="email" id="forgot-correo" required placeholder="empleado@correo.com">
+
+                <div id="auth-error-forgot1" class="error-box hidden"></div>
+
+                <button type="submit" id="btn-forgot-enviar" class="btn btn-warning btn-full">Enviar Código</button>
+                <div class="text-center mt-15">
+                    <button type="button" class="link-btn btn-volver-login">Volver al inicio de sesión</button>
+                </div>
+            </form>
+
+            <!-- OLVIDÉ CONTRASEÑA PASO 2 -->
+            <form id="form-forgot-2" class="hidden">
+                <h4>Definir Nueva Contraseña</h4>
+                <p class="sub-text">Ingresa el código enviado a tu correo y tu nueva contraseña segura.</p>
+
+                <label for="forgot-codigo">Código de 6 dígitos</label>
+                <input type="text" id="forgot-codigo" class="otp-input" maxlength="6" required placeholder="000000">
+
+                <label for="forgot-nueva-pass">Nueva Contraseña</label>
+                <input type="password" id="forgot-nueva-pass" required placeholder="Mín. 8 caracteres, mayúscula, número y símbolo">
+
+                <div id="auth-error-forgot2" class="error-box hidden"></div>
+
+                <button type="submit" id="btn-forgot-guardar" class="btn btn-success btn-full">Actualizar Contraseña</button>
+                <div class="text-center mt-15">
+                    <button type="button" class="link-btn btn-volver-login">Cancelar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- APLICACIÓN PRINCIPAL -->
+    <div id="view-app" class="container hidden">
+        <div class="card">
+            <div class="top-bar">
+                <div class="brand-header">
+                    <img src="./img/cubo_logo.png" alt="Logo CUBO" class="logo-main">
+                    <span class="role-badge">Rol: <strong id="lbl-rol"></strong></span>
+                </div>
+                <button id="btn-cerrar-sesion" class="link-btn text-danger">Cerrar sesión</button>
+            </div>
+
+            <h2 id="saludo-empleado" class="greeting"></h2>
+
+            <!-- BOTÓN PRINCIPAL DE ESCANEO -->
+            <button id="btn-abrir-camara" class="btn btn-primary btn-full btn-lg">
+                📷 Escanear Usuarios
+            </button>
+
+            <!-- ÁREA DE CÁMARA -->
+            <div id="area-camara" class="hidden">
+                <video id="video" autoplay playsinline></video>
+                <canvas id="canvas" class="hidden"></canvas>
+                <div class="camera-actions">
+                    <button id="btn-capturar" class="btn btn-warning btn-full">📸 Tomar Foto y Extraer Datos</button>
+                    <button id="btn-cancelar-camara" class="btn btn-secondary btn-full">Cancelar</button>
+                </div>
+            </div>
+
+            <!-- MENSAJES DE ESTADO / ESPERA / CONTADOR -->
+            <div id="caja-estado" class="status-box status-info hidden"></div>
+
+            <!-- PREVISUALIZACIÓN DE USUARIOS ESCANEADOS -->
+            <div id="area-preview" class="hidden">
+                <h4 id="titulo-cantidad" class="section-title"></h4>
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Nombre</th>
+                                <th>Edad</th>
+                                <th>Género</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabla-preview"></tbody>
+                    </table>
+                </div>
+                <button id="btn-enviar-usuarios" class="btn btn-success btn-full mt-15">
+                    🚀 Enviar Usuarios
+                </button>
+            </div>
+
+            <!-- REPORTE FINAL DEL ENVÍO -->
+            <div id="area-resultado-final" class="hidden mt-20">
+                <div id="resumen-final-texto" class="status-box status-ok"></div>
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Usuario</th>
+                                <th>Edad</th>
+                                <th>Género</th>
+                                <th>Estado</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabla-resultado-final"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- PANEL EXCLUSIVO PARA ADMIN_MAYOR -->
+        <div id="panel-admin-mayor" class="card admin-card hidden">
+            <h3 class="mt-0">📊 Registros Mensuales (ADMIN_MAYOR)</h3>
+            <div class="admin-actions">
+                <button id="btn-ver-reporte" class="btn btn-dark">Ver Cantidad de Usuarios Registrados</button>
+                <button id="btn-descargar-pdf" class="btn btn-primary">⬇️ Descargar Reporte del Mes (PDF)</button>
+            </div>
+
+            <div id="visor-reporte" class="report-viewer hidden">
+                <h4 id="reporte-titulo-mes"></h4>
+                <div id="reporte-lista-ingresos" class="report-list"></div>
+                <div id="reporte-totales-mes" class="report-totals"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="./app.js"></script>
+</body>
+</html>
