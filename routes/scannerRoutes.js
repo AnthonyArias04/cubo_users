@@ -125,7 +125,7 @@ router.get('/reporte-mensual', verificarToken, autorizarRoles('ADMIN_MAYOR'), as
 });
 
 // 5. Descargar reporte mensual en PDF (Solo ADMIN_MAYOR)
-router.get('/descargar-reporte-mensual', verificarToken, autorizarRoles('ADMIN_MAYOR'), async (req, res) => {
+router.get('/descargar-reporte', verificarToken, autorizarRoles('ADMIN_MAYOR'), async (req, res) => {
     try {
         await enviarPDFMensual(res);
     } catch (error) {
