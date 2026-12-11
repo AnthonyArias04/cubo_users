@@ -28,12 +28,20 @@ async function enviarCorreo({ para, asunto, html }) {
         })
     });
 
-    if (!res.ok) {
-        const detalle = await res.text();
-        throw new Error(`Error al enviar correo (${res.status}): ${detalle}`);
+    const texto = await res.text();
+    console.log('Respuesta de Apps Script:', texto);
+
+    let data;
+    try {
+        data = JSON.parse(texto);
+    } catch {
+        throw new Error('Apps Script no devolvió JSON (revisa permisos de "Cualquier persona").');
+    }
+
+    if (!data.ok) {
+        throw new Error(`Apps Script rechazó el envío: ${data.error || texto}`);
     }
 }
-
 // 1. LOGIN PASO 1: Validar credenciales y enviar código OTP
 router.post('/login', async (req, res) => {
     const { correo, password } = req.body;
