@@ -2,7 +2,6 @@ const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
-const nodemailer = require('nodemailer');
 const pool = require('../config/db');
 const { evaluarPasswordSegura } = require('../utils/validacionesPassword');
 
@@ -12,16 +11,27 @@ const router = express.Router();
 const loginOtpCache = new Map();
 const resetOtpCache = new Map();
 
-const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS
-    }
-});
-
 function generarCodigoOTP() {
     return crypto.randomInt(100000, 1000000).toString();
+}
+
+// Envío de correos por HTTPS vía Google Apps Script (evita el bloqueo SMTP de Render)
+async function enviarCorreo({ para, asunto, html }) {
+    const res = await fetch(process.env.APPS_SCRIPT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            secret: process.env.EMAIL_SECRET,
+            para,
+            asunto,
+            html
+        })
+    });
+
+    if (!res.ok) {
+        const detalle = await res.text();
+        throw new Error(`Error al enviar correo (${res.status}): ${detalle}`);
+    }
 }
 
 // 1. LOGIN PASO 1: Validar credenciales y enviar código OTP
@@ -65,10 +75,9 @@ router.post('/login', async (req, res) => {
             }
         });
 
-        await transporter.sendMail({
-            from: `"CUBO San Luis Talpa" <${process.env.EMAIL_USER}>`,
-            to: emp.correo,
-            subject: 'Código de verificación de acceso - CUBO',
+        await enviarCorreo({
+            para: emp.correo,
+            asunto: 'Código de verificación de acceso - CUBO',
             html: `
                 <h3>Hola ${emp.nombre},</h3>
                 <p>Tu código de verificación para ingresar al sistema es:</p>
@@ -140,10 +149,9 @@ router.post('/solicitar-recuperacion', async (req, res) => {
             expira: Date.now() + 10 * 60 * 1000 // 10 minutos
         });
 
-        await transporter.sendMail({
-            from: `"CUBO San Luis Talpa" <${process.env.EMAIL_USER}>`,
-            to: emp.correo,
-            subject: 'Recuperación de contraseña - CUBO',
+        await enviarCorreo({
+            para: emp.correo,
+            asunto: 'Recuperación de contraseña - CUBO',
             html: `
                 <h3>Hola ${emp.nombre},</h3>
                 <p>Usa este código para restablecer tu contraseña:</p>
