@@ -1,8 +1,9 @@
-let token = localStorage.getItem('cubo_token') || '';
-let usuario = JSON.parse(localStorage.getItem('cubo_usuario') || 'null');
+let token = sessionStorage.getItem('cubo_token') || '';
+let usuario = JSON.parse(sessionStorage.getItem('cubo_usuario') || 'null');
 let correoActual = '';
 let stream = null;
 let usuariosEscaneados = [];
+let temporizadorSesion = null;
 
 // Referencias del DOM
 const viewAuth = document.getElementById('view-auth');
@@ -12,11 +13,6 @@ const formLogin = document.getElementById('form-login');
 const formOtp = document.getElementById('form-otp');
 const formForgot1 = document.getElementById('form-forgot-1');
 const formForgot2 = document.getElementById('form-forgot-2');
-
-// Inicialización
-if (token && usuario) {
-    cargarInterfazUsuario();
-}
 
 // --- UTILIDADES DE UI ---
 function mostrarError(idElemento, mensaje, detalles = []) {
@@ -41,6 +37,107 @@ function mostrarFormularioAuth(formularioActivo) {
     [formLogin, formOtp, formForgot1, formForgot2].forEach(f => f.classList.add('hidden'));
     formularioActivo.classList.remove('hidden');
 }
+
+// --- CONTROL DE SESIÓN Y EXPIRACIÓN ---
+function cerrarSesionForzada(mensaje = '') {
+    if (temporizadorSesion) {
+        clearTimeout(temporizadorSesion);
+        temporizadorSesion = null;
+    }
+    detenerCamara();
+    token = '';
+    usuario = null;
+    usuariosEscaneados = [];
+    sessionStorage.removeItem('cubo_token');
+    sessionStorage.removeItem('cubo_usuario');
+
+    viewApp.classList.add('hidden');
+    viewAuth.classList.remove('hidden');
+    mostrarFormularioAuth(formLogin);
+
+    if (mensaje) {
+        mostrarError('auth-error-login', mensaje);
+    }
+}
+
+function obtenerExpiracionToken(jwtToken) {
+    try {
+        const payload = JSON.parse(atob(jwtToken.split('.')[1]));
+        return payload.exp ? payload.exp * 1000 : 0;
+    } catch {
+        return 0;
+    }
+}
+
+function programarCierreAutomatico(jwtToken) {
+    if (temporizadorSesion) clearTimeout(temporizadorSesion);
+    const restante = obtenerExpiracionToken(jwtToken) - Date.now();
+
+    if (restante <= 0) {
+        cerrarSesionForzada('Tu sesión de 2 horas ha expirado. Inicia sesión nuevamente.');
+        return;
+    }
+
+    temporizadorSesion = setTimeout(() => {
+        cerrarSesionForzada('Tu sesión de 2 horas ha finalizado. Inicia sesión nuevamente.');
+    }, restante);
+}
+
+async function fetchConAuth(url, options = {}) {
+    const headers = {
+        ...(options.headers || {}),
+        'Authorization': `Bearer ${token}`
+    };
+
+    const res = await fetch(url, { ...options, headers });
+
+    if (res.status === 401) {
+        cerrarSesionForzada('Tu sesión ha expirado. Inicia sesión nuevamente.');
+        throw new Error('SESION_EXPIRADA');
+    }
+
+    return res;
+}
+
+// Inicialización: soporta token desde CUBO Home (?token=...) o sessionStorage
+async function inicializarSesion() {
+    const params = new URLSearchParams(window.location.search);
+    const tokenUrl = params.get('token');
+    if (tokenUrl) {
+        token = tokenUrl;
+        sessionStorage.setItem('cubo_token', token);
+        window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
+    if (!token) return;
+
+    if (Date.now() >= obtenerExpiracionToken(token)) {
+        cerrarSesionForzada('Tu sesión expiró. Inicia sesión nuevamente.');
+        return;
+    }
+
+    try {
+        const res = await fetch('/api/auth/verificar-sesion', {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+
+        if (!res.ok) {
+            cerrarSesionForzada('Tu sesión expiró o no es válida. Inicia sesión nuevamente.');
+            return;
+        }
+
+        const data = await res.json();
+        usuario = data.usuario;
+        sessionStorage.setItem('cubo_usuario', JSON.stringify(usuario));
+
+        cargarInterfazUsuario();
+        programarCierreAutomatico(token);
+    } catch {
+        cerrarSesionForzada('No se pudo validar tu sesión. Inicia sesión nuevamente.');
+    }
+}
+
+inicializarSesion();
 
 // --- NAVEGACIÓN DE AUTENTICACIÓN ---
 document.getElementById('btn-ir-recuperar').addEventListener('click', () => {
@@ -106,9 +203,10 @@ formOtp.addEventListener('submit', async (e) => {
         if (res.ok) {
             token = data.token;
             usuario = data.usuario;
-            localStorage.setItem('cubo_token', token);
-            localStorage.setItem('cubo_usuario', JSON.stringify(usuario));
+            sessionStorage.setItem('cubo_token', token);
+            sessionStorage.setItem('cubo_usuario', JSON.stringify(usuario));
             cargarInterfazUsuario();
+            programarCierreAutomatico(token);
         } else {
             mostrarError('auth-error-otp', data.error || 'Código incorrecto.');
         }
@@ -197,13 +295,13 @@ function cargarInterfazUsuario() {
 
     if (usuario.rol === 'ADMIN_MAYOR') {
         document.getElementById('panel-admin-mayor').classList.remove('hidden');
+    } else {
+        document.getElementById('panel-admin-mayor').classList.add('hidden');
     }
 }
 
 document.getElementById('btn-cerrar-sesion').addEventListener('click', () => {
-    detenerCamara();
-    localStorage.clear();
-    location.reload();
+    cerrarSesionForzada();
 });
 
 // --- CÁMARA Y ESCÁNER ---
@@ -250,12 +348,9 @@ document.getElementById('btn-capturar').addEventListener('click', async () => {
     estado.classList.remove('hidden');
 
     try {
-        const res = await fetch('/api/scanner/escanear', {
+        const res = await fetchConAuth('/api/scanner/escanear', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-            },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ imagenBase64 })
         });
         const data = await res.json();
@@ -282,8 +377,10 @@ document.getElementById('btn-capturar').addEventListener('click', async () => {
         `).join('');
 
         document.getElementById('area-preview').classList.remove('hidden');
-    } catch {
-        estado.textContent = '❌ Error de conexión al procesar la imagen.';
+    } catch (err) {
+        if (err.message !== 'SESION_EXPIRADA') {
+            estado.textContent = '❌ Error de conexión al procesar la imagen.';
+        }
     }
 });
 
@@ -307,130 +404,144 @@ document.getElementById('btn-enviar-usuarios').addEventListener('click', async (
     let femExitosos = 0;
     const detalleResultados = [];
 
-    for (let i = 0; i < total; i++) {
-        const u = usuariosEscaneados[i];
-        const restantes = total - i;
-        estado.textContent = `⏳ Enviando usuario ${i + 1} de ${total}... Quedan ${restantes} usuario(s).`;
+    try {
+        for (let i = 0; i < total; i++) {
+            const u = usuariosEscaneados[i];
+            const restantes = total - i;
+            estado.textContent = `⏳ Enviando usuario ${i + 1} de ${total}... Quedan ${restantes} usuario(s).`;
 
-        try {
-            const res = await fetch('/api/scanner/enviar-usuario', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify(u)
-            });
-            const reg = await res.json();
+            try {
+                const res = await fetchConAuth('/api/scanner/enviar-usuario', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(u)
+                });
+                const reg = await res.json();
 
-            if (reg.exito) {
-                exitosos++;
-                if (String(reg.sexo).toLowerCase().startsWith('m')) mascExitosos++;
-                else femExitosos++;
-            } else {
+                if (reg.exito) {
+                    exitosos++;
+                    if (String(reg.sexo).toLowerCase().startsWith('m')) mascExitosos++;
+                    else femExitosos++;
+                } else {
+                    fallidos++;
+                }
+                detalleResultados.push(reg);
+            } catch (err) {
+                if (err.message === 'SESION_EXPIRADA') throw err;
                 fallidos++;
+                detalleResultados.push({ ...u, exito: false });
             }
-            detalleResultados.push(reg);
-        } catch {
-            fallidos++;
-            detalleResultados.push({ ...u, exito: false });
-        }
 
-        // Espera de 20 segundos antes del siguiente usuario
-        if (i < total - 1) {
-            const faltan = total - (i + 1);
-            for (let seg = 20; seg > 0; seg--) {
-                estado.textContent = `⏳ Próximo envío en ${seg}s | Quedan ${faltan} usuario(s) por enviar...`;
-                await new Promise(r => setTimeout(r, 1000));
+            // Espera de 20 segundos antes del siguiente usuario
+            if (i < total - 1) {
+                const faltan = total - (i + 1);
+                for (let seg = 20; seg > 0; seg--) {
+                    estado.textContent = `⏳ Próximo envío en ${seg}s | Quedan ${faltan} usuario(s) por enviar...`;
+                    await new Promise(r => setTimeout(r, 1000));
+                }
             }
         }
+
+        // Actualizar reporte mensual PDF en el servidor
+        await fetchConAuth('/api/scanner/guardar-resumen-lote', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ masculinos: mascExitosos, femeninos: femExitosos })
+        });
+
+        // Mostrar resultado final
+        estado.classList.add('hidden');
+        document.getElementById('area-preview').classList.add('hidden');
+
+        const resumenBox = document.getElementById('resumen-final-texto');
+        if (fallidos === 0) {
+            resumenBox.className = 'status-box status-ok';
+            resumenBox.textContent = `✅ Se enviaron ${exitosos} usuarios. Todos fueron exitosos.`;
+        } else {
+            resumenBox.className = 'status-box status-wait';
+            resumenBox.textContent = `⚠️ Se enviaron ${exitosos} de ${total} usuarios (${fallidos} dieron error).`;
+        }
+
+        document.getElementById('tabla-resultado-final').innerHTML = detalleResultados.map(r => `
+            <tr>
+                <td>${r.nombre}</td>
+                <td>${r.edad}</td>
+                <td>${r.sexo}</td>
+                <td><strong>${r.exito ? '✅ Exitoso' : '❌ Error'}</strong></td>
+            </tr>
+        `).join('');
+
+        document.getElementById('area-resultado-final').classList.remove('hidden');
+    } catch (err) {
+        if (err.message !== 'SESION_EXPIRADA') {
+            estado.textContent = '❌ Error de conexión durante el envío.';
+        }
+    } finally {
+        btnEnviar.disabled = false;
+        btnCamara.disabled = false;
     }
-
-    // Actualizar reporte mensual PDF en el servidor
-    await fetch('/api/scanner/guardar-resumen-lote', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ masculinos: mascExitosos, femeninos: femExitosos })
-    });
-
-    // Mostrar resultado final
-    estado.classList.add('hidden');
-    document.getElementById('area-preview').classList.add('hidden');
-    btnEnviar.disabled = false;
-    btnCamara.disabled = false;
-
-    const resumenBox = document.getElementById('resumen-final-texto');
-    if (fallidos === 0) {
-        resumenBox.className = 'status-box status-ok';
-        resumenBox.textContent = `✅ Se enviaron ${exitosos} usuarios. Todos fueron exitosos.`;
-    } else {
-        resumenBox.className = 'status-box status-wait';
-        resumenBox.textContent = `⚠️ Se enviaron ${exitosos} de ${total} usuarios (${fallidos} dieron error).`;
-    }
-
-    document.getElementById('tabla-resultado-final').innerHTML = detalleResultados.map(r => `
-        <tr>
-            <td>${r.nombre}</td>
-            <td>${r.edad}</td>
-            <td>${r.sexo}</td>
-            <td><strong>${r.exito ? '✅ Exitoso' : '❌ Error'}</strong></td>
-        </tr>
-    `).join('');
-
-    document.getElementById('area-resultado-final').classList.remove('hidden');
 });
 
 // --- FUNCIONES EXCLUSIVAS ADMIN_MAYOR ---
 document.getElementById('btn-ver-reporte').addEventListener('click', async () => {
-    const res = await fetch('/api/scanner/reporte-mensual', {
-        headers: { 'Authorization': `Bearer ${token}` }
-    });
-    if (!res.ok) return alert('No se pudo cargar el reporte mensual.');
+    try {
+        const res = await fetchConAuth('/api/scanner/reporte-mensual');
+        if (!res.ok) return alert('No se pudo cargar el reporte mensual.');
 
-    const data = await res.json();
-    const visor = document.getElementById('visor-reporte');
-    const lista = document.getElementById('reporte-lista-ingresos');
-    const totales = document.getElementById('reporte-totales-mes');
+        const data = await res.json();
+        const visor = document.getElementById('visor-reporte');
+        const lista = document.getElementById('reporte-lista-ingresos');
+        const totales = document.getElementById('reporte-totales-mes');
 
-    document.getElementById('reporte-titulo-mes').textContent = `Reporte Acumulado (${data.mes})`;
+        document.getElementById('reporte-titulo-mes').textContent = `Reporte Acumulado (${data.mes})`;
 
-    if (data.registros.length === 0) {
-        lista.innerHTML = '<p>Aún no se han registrado usuarios en este mes.</p>';
-    } else {
-        lista.innerHTML = data.registros.map((r, i) =>
-        `<div>${i + 1}. [${r.fechaHora}] <strong>${r.empleado}</strong> (${r.turno || 'Sin turno'}) | M: ${r.masculinos} | F: ${r.femeninos} | Total: ${r.total}</div>`
-        ).join('');
+        if (data.registros.length === 0) {
+            lista.innerHTML = '<p>Aún no se han registrado usuarios en este mes.</p>';
+        } else {
+            lista.innerHTML = data.registros.map((r, i) =>
+                `<div>${i + 1}. [${r.fechaHora}] <strong>${r.empleado}</strong> (${r.turno || 'Sin turno'}) | M: ${r.masculinos} | F: ${r.femeninos} | Total: ${r.total}</div>`
+            ).join('');
+        }
+
+        totales.innerHTML = `
+            <div>• Total Masculinos: <strong>${data.totalMasculinos}</strong></div>
+            <div>• Total Femeninos: <strong>${data.totalFemeninos}</strong></div>
+            <div>• GRAN TOTAL DEL MES: <strong>${data.granTotal}</strong></div>
+        `;
+
+        visor.classList.remove('hidden');
+    } catch (err) {
+        if (err.message !== 'SESION_EXPIRADA') {
+            alert('Error de conexión al cargar el reporte mensual.');
+        }
     }
-
-    totales.innerHTML = `
-        <div>• Total Masculinos: <strong>${data.totalMasculinos}</strong></div>
-        <div>• Total Femeninos: <strong>${data.totalFemeninos}</strong></div>
-        <div>• GRAN TOTAL DEL MES: <strong>${data.granTotal}</strong></div>
-    `;
-
-    visor.classList.remove('hidden');
 });
 
 document.getElementById('btn-descargar-pdf').addEventListener('click', async () => {
-    const res = await fetch('/api/scanner/descargar-reporte', {
-        headers: { 'Authorization': `Bearer ${token}` }
-    });
+    try {
+        const res = await fetchConAuth('/api/scanner/descargar-reporte');
 
-    if (!res.ok) {
-        const err = await res.json();
-        return alert(err.error || 'No hay reporte disponible para descargar.');
+        if (!res.ok) {
+            let mensajeError = 'No hay reporte disponible para descargar.';
+            try {
+                const err = await res.json();
+                if (err.error) mensajeError = err.error;
+            } catch {}
+            return alert(mensajeError);
+        }
+
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `reporte_usuarios_mes.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+    } catch (err) {
+        if (err.message !== 'SESION_EXPIRADA') {
+            alert('Error de conexión al descargar el reporte.');
+        }
     }
-
-    const blob = await res.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `reporte_usuarios_mes.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.URL.revokeObjectURL(url);
 });

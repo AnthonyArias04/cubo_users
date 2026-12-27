@@ -20,8 +20,9 @@ app.use('/api/auth', authRoutes);
 app.use('/api/scanner', scannerRoutes);
 
 // Ruta de verificación rápida de salud del servidor
-app.get('/api/health', (req, res) => {
-    res.json({ status: 'ok', servicio: 'CUBO San Luis Talpa - Escáner de Usuarios' });
+app.get('/api/health', (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, timestamp: Date.now() });
 });
 
 // Manejo global de errores inesperados
