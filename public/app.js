@@ -15,27 +15,6 @@ const formForgot1 = document.getElementById('form-forgot-1');
 const formForgot2 = document.getElementById('form-forgot-2');
 
 // --- UTILIDADES DE UI ---
-
-(function capturarTokenDesdePortal() {
-  const params = new URLSearchParams(window.location.search);
-  const tokenURL = params.get('token');
-
-  if (tokenURL) {
-    // 1. Guardarlo con la clave que use ese sistema (ej. 'token' o 'cubo_token')
-    sessionStorage.setItem('token', tokenURL);
-
-    // 2. Borrar ?token=... de la barra de direcciones por seguridad
-    const urlLimpia = window.location.origin + window.location.pathname;
-    window.history.replaceState({}, document.title, urlLimpia);
-  }
-})();
-
-// Luego continúa tu validación normal:
-token = sessionStorage.getItem('token');
-if (!token) {
-  // Redirigir al Portal Central si no hay sesión
-  window.location.href = 'https://tu-portal-central.onrender.com/index.html';
-}
 function mostrarError(idElemento, mensaje, detalles = []) {
     const el = document.getElementById(idElemento);
     let html = `<strong>${mensaje}</strong>`;
@@ -83,7 +62,9 @@ function cerrarSesionForzada(mensaje = '') {
 
 function obtenerExpiracionToken(jwtToken) {
     try {
-        const payload = JSON.parse(atob(jwtToken.split('.')[1]));
+        const base64Url = jwtToken.split('.')[1];
+        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+        const payload = JSON.parse(atob(base64));
         return payload.exp ? payload.exp * 1000 : 0;
     } catch {
         return 0;

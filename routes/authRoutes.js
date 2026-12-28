@@ -4,6 +4,7 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const { evaluarPasswordSegura } = require('../utils/validacionesPassword');
+const { verificarToken } = require('../middlewares/auth')
 
 const router = express.Router();
 
@@ -218,6 +219,19 @@ router.post('/restablecer-password', async (req, res) => {
         console.error('Error en /restablecer-password:', err);
         res.status(500).json({ error: 'Error al actualizar la contraseña.' });
     }
+});
+
+// 5. VERIFICAR SESIÓN ACTIVA (para tokens propios y los que llegan desde CUBO Home)
+router.get('/verificar-sesion', verificarToken, (req, res) => {
+    res.json({
+        usuario: {
+            id: req.users.id,
+            nombre: req.users.nombre,
+            correo: req.users.correo,
+            rol: req.users.rol,
+            turno: req.users.turno || 'Sin turno'
+        }
+    });
 });
 
 module.exports = router;
